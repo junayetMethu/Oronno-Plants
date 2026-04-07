@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Rabby — Backend Code Documentation | Oronno Plants</title>
+<style>
+@media print{body{font-size:11pt}.page-break{page-break-before:always}}
+body{font-family:'Segoe UI',Arial,sans-serif;max-width:900px;margin:40px auto;padding:0 30px;color:#1a1a1a;line-height:1.7}
+h1{text-align:center;color:#15803d;font-size:26px;border-bottom:3px solid #15803d;padding-bottom:12px}
+h2{color:#15803d;font-size:20px;margin-top:35px;border-bottom:2px solid #dcfce7;padding-bottom:6px}
+h3{color:#166534;font-size:16px;margin-top:20px}
+h4{color:#374151;font-size:14px;margin-top:15px}
+.sub{text-align:center;color:#6b7280;font-size:13px;margin-bottom:25px}
+.fb{background:#f0fdf4;border-left:4px solid #16a34a;padding:10px 14px;margin:12px 0;border-radius:0 8px 8px 0}
+.fb strong{color:#15803d}
+pre{background:#1e293b;color:#e2e8f0;padding:14px 18px;border-radius:8px;overflow-x:auto;font-size:12.5px;line-height:1.55}
+code{background:#f1f5f9;color:#dc2626;padding:2px 5px;border-radius:4px;font-size:12.5px}
+.le{margin:3px 0 10px;padding:7px 12px;background:#fffbeb;border-left:3px solid #f59e0b;border-radius:0 6px 6px 0;font-size:13px}
+.fp{background:#dbeafe;color:#1d4ed8;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;display:inline-block;margin:6px 0}
+table{width:100%;border-collapse:collapse;margin:10px 0}
+th{background:#15803d;color:#fff;padding:8px 12px;text-align:left;font-size:12px}
+td{padding:7px 12px;border-bottom:1px solid #e5e7eb;font-size:12px}
+tr:nth-child(even){background:#f9fafb}
+.toc a{text-decoration:none;color:#15803d}
+.toc li{margin:5px 0}
+</style>
+</head>
+<body>
+
+<h1>Oronno Plants — Backend Code Documentation</h1>
+<p class="sub">Prepared by: Rabby | Project: Team Thunder<br>
+Backend PHP code explanation for 6 features (Controllers, Models, Services only)<br>
+<strong>Save as PDF:</strong> Open in browser → <code>Ctrl+P</code> → "Save as PDF"</p>
+
+<h2>Table of Contents</h2>
+<ol class="toc">
+<li><a href="#r1">[Rabby-1] User Registration, Login & Logout</a></li>
+<li><a href="#r2">[Rabby-2] Profile View, Update & Picture Upload</a></li>
+<li><a href="#r3">[Rabby-3] OTP Mobile SMS Verification</a></li>
+<li><a href="#r4">[Rabby-4] Session-Based Shopping Cart</a></li>
+<li><a href="#r5">[Rabby-5] Personalized Dashboard</a></li>
+<li><a href="#r6">[Rabby-6] Multi-Step Checkout Flow</a></li>
+<li><a href="#models">Supporting Models</a></li>
+</ol>
+
+<!-- ==================== RABBY-1 ==================== -->
+<div class="page-break"></div>
+<h2 id="r1">[Rabby-1] User Registration, Login & Logout</h2>
+<div class="fb"><strong>Feature:</strong> Users create accounts with name, phone, password and log in to access their profile/order dashboard.</div>
+
+<h3>AuthController.php</h3>
+<span class="fp">app/Http/Controllers/AuthController.php</span>
+
+<h4>Imports</h4>
+<pre>use Illuminate\Http\Request;       // HTTP request data (form inputs, headers)
+use App\Models\User;                // User database model
+use App\Models\OtpVerification;     // OTP records model
+use Illuminate\Support\Facades\Hash; // Password hashing (bcrypt)
+use Illuminate\Support\Facades\Auth; // Authentication (login/logout/check)</pre>
+
+<h4>ShowRegister() & ShowLogin()</h4>
+<pre>public function ShowRegister(){ return view('auth.register'); }
+public function ShowLogin(){ return view('auth.login'); }</pre>
+<div class="le">Simple methods that return Blade view files. <code>view('auth.register')</code> loads <code>resources/views/auth/register.blade.php</code>.</div>
+
+<h4>Login() — Core Authentication</h4>
+<pre>public function Login(Request $request){
+    $request->validate([
+        'phone'=>'required|string',
+        'password'=>'required|string',
+    ]);</pre>
+<div class="le"><code>$request->validate()</code> — Server-side validation. If it fails, Laravel auto-redirects back with errors. Both phone and password are required strings.</div>
+
+<pre>    $phone = $request->phone;
+    $phone = preg_replace('/^(\+880|880)?/', '', $phone);
+    $phone = '+880' . $phone;</pre>
+<div class="le"><strong>Phone normalization:</strong> Strips any existing country code prefix (+880 or 880) using regex, then adds +880. This ensures consistent format regardless of user input (01712345678, +8801712345678 all become +8801712345678).</div>
+
+<pre>    if(Auth::attempt(['phone'=>$phone,'password'=>$request->password])){
+        $request->session()->regenerate();</pre>
+<div class="le"><code>Auth::attempt()</code> — Looks up user by phone, then bcrypt-compares the password. Returns true if valid. <code>session()->regenerate()</code> — Regenerates session ID after login to prevent session fixation attacks.</div>
+
+<pre>        if(!auth()->user()->is_verified){
+            Auth::logout();
+            return back()->withErrors(['phone' => 'Please verify your phone number first.']);
+        }</pre>
+<div class="le">After login succeeds, checks if user's phone is verified. If NOT, logs them out immediately and shows error. This blocks unverified users from accessing the system.</div>
+
+<pre>        if(auth()->user()->role === 'admin'){
+            return redirect()->route('admin.dashboard')->with('success', 'Login successful.');
+        }
+        return redirect()->route('home')->with('success', 'Login successful.');
+    }
+    return back()->withErrors(['error' => 'Invalid Phone or Password.']);
+}</pre>
+<div class="le"><strong>Role-based redirect:</strong> Admins go to admin dashboard, customers go to home page. <code>->with('success', ...)</code> flashes a message to the session. If credentials are invalid, redirects back with error.</div>
+
+<h4>Logout()</h4>
+<pre>public function Logout(Request $request){
+    Auth::Logout();                          // Clears authenticated user
+    $request->session()->invalidate();       // Destroys all session data
+    $request->session()->regenerateToken();   // Regenerates CSRF token (security)
+    return redirect('/login');               // Redirects to login page
+}</pre>
+
+<h3>CustomAuthController.php — Mobile Registration with OTP</h3>
+<span class="fp">app/Http/Controllers/CustomAuthController.php</span>
+
+<h4>register() Method</h4>
+<pre>$validator = Validator::make($request->all(), [
+    'type' => 'required|in:phone',                    // Must be phone type
+    'phone' => 'required|digits:10|unique:users,phone', // 10 digits, not already registered
+    'password' => 'required|string|min:8|max:255',     // 8-255 characters
+    'first_name' => 'required|string|max:255',
+    'last_name' => 'required|string|max:255',
+]);</pre>
+<div class="le"><code>Validator::make()</code> — Manual validator (vs <code>$request->validate()</code>) so we can return JSON responses for the API. <code>digits:10</code> means exactly 10 numeric characters. <code>unique:users,phone</code> checks the users table's phone column.</div>
+
+<pre>if ($validator->fails()) {
+    return response()->json(['status'=>'error','message'=>$validator->errors()->first()], 422);
+}</pre>
+<div class="le">Returns JSON with HTTP 422 (Unprocessable Entity). <code>errors()->first()</code> gets the first error message.</div>
+
+<pre>// Phone normalization (same +880 pattern)
+$existingUser = User::where('phone', $phone)->first();  // Double-check after normalization</pre>
+<div class="le">Second duplicate check because validation checked raw input but database stores normalized format.</div>
+
+<pre>$otp = str_pad(random_int(0, 999999), 6, '0', STR_PAD_LEFT);</pre>
+<div class="le"><code>random_int(0,999999)</code> — Cryptographically secure random number. <code>str_pad(...,6,'0',STR_PAD_LEFT)</code> — Pads with leading zeros to always be 6 digits (e.g., 42 becomes "000042").</div>
+
+<pre>$blockKey = 'otp_block_' . $validated['phone'];
+if (Cache::has($blockKey)) {
+    // User is blocked — return 429 (Too Many Requests)
+}</pre>
+<div class="le"><code>Cache</code> is used for temporary rate-limiting data. Each phone gets a unique block key. If it exists, the user was blocked for too many attempts.</div>
+
+<pre>Cache::put($cacheKey, [
+    'otp' => $otp,
+    'phone' => $validated['phone'],
+    'password' => $validated['password'],     // Stored temporarily (NOT in DB)
+    'first_name' => $validated['first_name'],
+    'last_name' => $validated['last_name'],
+    'expires_at' => now()->addMinutes(2)->timestamp,  // OTP valid for 2 min
+    'attempts' => 0,                          // Failed verification attempts
+], now()->addMinutes(5));                     // Cache entry lives 5 min</pre>
+<div class="le">Stores OTP + registration data in cache (auto-deletes after 5 min). Password is temporarily stored in plain text in cache, then hashed when account is created after verification.</div>
+
+<pre>$otpService = new \App\Services\OtpService();
+$success = $otpService->sendSms($validated['phone'], $otp);
+return response()->json(['status'=>'otp_sent','expires_in'=>120], 200);</pre>
+<div class="le">Creates OtpService instance and sends SMS. Returns success with 120-second (2 min) expiry info.</div>
+
+<h4>verifyOtp() — Verify & Create Account</h4>
+<pre>// Validate: OTP must be exactly 6 digits
+'otp' => 'required|string|size:6|regex:/^\d{6}$/'</pre>
+<div class="le"><code>size:6</code> — Exactly 6 characters. <code>regex:/^\d{6}$/</code> — Must be all digits.</div>
+
+<pre>$cachedData = Cache::get($cacheKey);
+if (!$cachedData) { /* OTP expired */ }
+if ($currentTime > $cachedData['expires_at']) { /* OTP expired */ }</pre>
+<div class="le">Retrieves cached OTP data. Returns error if cache expired or OTP's 2-minute window passed.</div>
+
+<pre>if ($cachedData['otp'] !== $validated['otp']) {
+    $cachedData['attempts']++;
+    if ($cachedData['attempts'] >= 5) {
+        // Block user for 15 minutes
+        Cache::put($blockKey, ['blocked_until'=>now()->addMinutes(15)->timestamp], now()->addMinutes(15));
+    }
+    return /* "Invalid OTP. X attempts remaining." */
+}</pre>
+<div class="le">Strict OTP comparison. Increments failed attempts. After 5 failures, blocks the phone for 15 minutes.</div>
+
+<pre>// OTP valid — Create user account
+$user = User::create([
+    'fname' => $cachedData['first_name'],
+    'lname' => $cachedData['last_name'],
+    'phone' => $cachedData['phone'],
+    'password' => Hash::make($cachedData['password']),  // NOW hash the password
+    'role' => 'customer',
+    'is_verified' => true     // Verified because OTP was correct
+]);
+Cache::forget($cacheKey);     // Clean up cache
+Auth::login($user, true);     // Auto-login, true = remember me</pre>
+<div class="le"><code>Hash::make()</code> — Bcrypt hashes the password before database storage. <code>is_verified => true</code> because OTP was successfully verified. <code>Auth::login($user, true)</code> — Logs user in with persistent "remember me" cookie.</div>
+
+<h4>resendOtp() — Resend with Rate Limiting</h4>
+<div class="le">
+<strong>Key logic:</strong>
+<ul>
+<li>Maximum 3 resends per phone number (tracked via separate cache key)</li>
+<li>After 3 resends → blocked for 15 minutes</li>
+<li>Each resend generates a NEW OTP and resets the 2-minute timer</li>
+<li>Verification attempt counter is reset to 0</li>
+</ul>
+</div>
+
+<!-- ==================== RABBY-2 ==================== -->
+<div class="page-break"></div>
+<h2 id="r2">[Rabby-2] Profile View, Update & Picture Upload</h2>
+<div class="fb"><strong>Feature:</strong> Users view/update profile info (phone, address) and upload profile pictures.</div>
+
+<h3>ProfileController.php</h3>
+<span class="fp">app/Http/Controllers/ProfileController.php</span>
+
+<h4>index() & edit()</h4>
+<pre>public function index() {
+    $user = Auth::user();                    // Get currently logged-in user
+    return view('profile.index', compact('user'));  // Pass to view
+}
+public function edit() {
+    $user = Auth::user();
+    return view('profile.edit', compact('user'));   // Show edit form with current data
+}</pre>
+
+<h4>update() — Validation</h4>
+<pre>$validated = $request->validate([
+    'fname' => 'required|string|max:255',
+    'lname' => 'required|string|max:255',
+    'email' => 'required|email|max:255|unique:users,email,' . $user->id,
+    'phone' => 'required|string|max:20|unique:users,phone,' . $user->id,
+    'address' => 'nullable|string|max:255',
+    'city' => 'nullable|string|max:255',
+    'postal_code' => 'nullable|string|max:10',
+    'profile_picture' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
+    'current_password' => 'nullable|required_with:new_password|string',
+    'new_password' => 'nullable|string|min:8|confirmed',
+]);</pre>
+<div class="le">
+<ul>
+<li><code>unique:users,email,' . $user->id</code> — Email must be unique EXCEPT for current user's own record</li>
+<li><code>image|mimes:jpeg,png,jpg,gif|max:2048</code> — Must be image file, allowed types, max 2MB</li>
+<li><code>required_with:new_password</code> — Current password required ONLY if new password is filled</li>
+<li><code>confirmed</code> — Requires matching <code>new_password_confirmation</code> field</li>
+</ul>
+</div>
+
+<h4>update() — Profile Picture Upload</h4>
+<pre>if ($request->hasFile('profile_picture')) {
+    // Delete old picture if exists
+    if ($user->profile_picture && file_exists(public_path('images/profile_pictures/' . $user->profile_picture))) {
+        unlink(public_path('images/profile_pictures/' . $user->profile_picture));
+    }
+    
+    $file = $request->file('profile_picture');
+    $filename = 'profile_' . $user->id . '_' . time() . '.' . $file->getClientOriginalExtension();
+    
+    $targetDir = public_path('images/profile_pictures');
+    if (!is_dir($targetDir)) { mkdir($targetDir, 0777, true); }
+    
+    $file->move($targetDir, $filename);
+    $validated['profile_picture'] = $filename;
+}</pre>
+<div class="le">
+<ul>
+<li><code>$request->hasFile()</code> — Checks if a file was uploaded</li>
+<li><code>public_path()</code> — Returns absolute path to <code>public/</code> directory</li>
+<li><code>unlink()</code> — Deletes old picture file from disk</li>
+<li><code>'profile_' . $user->id . '_' . time()</code> — Unique filename (e.g., profile_5_1712345678.jpg)</li>
+<li><code>$file->move()</code> — Moves uploaded file from temp directory to target</li>
+<li><code>mkdir($targetDir, 0777, true)</code> — Creates directory if missing, <code>true</code> = recursive</li>
+</ul>
+</div>
+
+<h4>update() — Password Change & Save</h4>
+<pre>if ($request->filled('new_password')) {
+    if (!Hash::check($request->current_password, $user->password)) {
+        return back()->withErrors(['current_password' => 'Current password is incorrect']);
+    }
+    $user->password = Hash::make($request->new_password);
+    $user->save();
+}
+
+unset($validated['current_password'], $validated['new_password'], $validated['new_password_confirmation']);
+$user->update($validated);
+return redirect()->route('profile')->with('success', 'Profile updated successfully!');</pre>
+<div class="le">
+<ul>
+<li><code>$request->filled()</code> — Returns true only if field exists AND is not empty</li>
+<li><code>Hash::check()</code> — Compares plain text with bcrypt hash</li>
+<li><code>unset()</code> — Removes password fields from array before mass-update</li>
+<li><code>$user->update($validated)</code> — Updates all remaining fields in one query</li>
+</ul>
+</div>
+
+<!-- ==================== RABBY-3 ==================== -->
+<div class="page-break"></div>
+<h2 id="r3">[Rabby-3] OTP Mobile SMS Verification</h2>
+<div class="fb"><strong>Feature:</strong> 6-digit OTP sent via SMS; system blocks unverified accounts.</div>
+
+<h3>OtpService.php — SMS Service</h3>
+<span class="fp">app/Services/OtpService.php</span>
+
+<pre>public function sendSms(string $phone, string $otp, string $purpose = 'registration'): bool
+{
+    $formattedPhone = $this->formatPhoneNumber($phone);  // Normalize to +8801XXXXXXXXX
+    if (!$formattedPhone) return false;                   // Invalid format
+    
+    $token = config('services.bdbulksms.token') ?: env('SMS_API_TOKEN');
+    $apiUrl = config('services.bdbulksms.url') ?: env('SMS_API_URL');
+    
+    if (!$token || !$apiUrl) return true;  // No API configured = simulate success for dev
+    
+    // Bangla SMS message based on purpose
+    $message = ($purpose === 'password_reset')
+        ? "\n পাসওয়ার্ড রিসেট OTP: {$otp}।\n ২ মিনিট বৈধ।"
+        : "\n অ্যাকাউন্ট OTP: {$otp}।\n ২ মিনিট বৈধ। শেয়ার করবেন না।";
+    
+    $requestUrl = $apiUrl.'?token='.$token.'&to='.$formattedPhone.'&message='.rawurlencode($message);
+    $response = Http::timeout(10)->get($requestUrl);  // 10-second timeout
+    
+    return $response->successful();  // true if HTTP 2xx
+}</pre>
+<div class="le">
+<ul>
+<li><code>: bool</code> — Return type: always true or false</li>
+<li><code>config()</code> reads from config files; <code>env()</code> reads .env directly as fallback</li>
+<li><code>rawurlencode()</code> — Encodes Bangla text for safe URL inclusion</li>
+<li><code>Http::timeout(10)->get()</code> — Laravel HTTP client with 10s timeout</li>
+<li>Entire method wrapped in try/catch (returns false on any error)</li>
+</ul>
+</div>
+
+<h4>formatPhoneNumber() — Phone Normalization</h4>
+<pre>private function formatPhoneNumber(string $phone): ?string {
+    $phone = trim($phone);
+    if (preg_match('/^\+8801\d{9}$/', $phone)) return $phone;       // Already correct
+    $digits = preg_replace('/[^0-9]/', '', $phone);                  // Strip non-digits
+    if (preg_match('/^8801\d{9}$/', $digits)) return '+'.$digits;    // 880... → +880...
+    if (preg_match('/^01\d{9}$/', $digits)) return '+880'.$digits;   // 01... → +88001...
+    if (preg_match('/^1\d{9}$/', $digits)) return '+8801'.$digits;   // 1... → +8801...
+    return null;  // Invalid
+}</pre>
+<div class="le">Handles 4 Bangladesh phone formats and normalizes all to <code>+8801XXXXXXXXX</code>. Returns null if no pattern matches.</div>
+
+<h3>OtpVerification.php — OTP Model</h3>
+<span class="fp">app/Models/OtpVerification.php</span>
+
+<pre>protected $fillable = ['phone', 'otp_code', 'expires_at', 'is_used'];
+protected $casts = ['expires_at' => 'datetime', 'is_used' => 'boolean'];</pre>
+<div class="le"><code>$fillable</code> — Mass-assignable columns. <code>$casts</code> — Auto-converts: expires_at to Carbon datetime, is_used to boolean.</div>
+
+<pre>public static function generateOTP() {
+    return str_pad(random_int(0, 999999), 6, '0', STR_PAD_LEFT);  // "000042" format
+}
+
+public static function createOTP($phone, $otp) {
+    return self::create([
+        'phone' => $phone, 'otp_code' => $otp,
+        'expires_at' => now()->addMinutes(2), 'is_used' => false,
+    ]);
+}
+
+public static function verifyOTP($phone, $otp) {
+    $record = self::where('phone', $phone)->where('otp_code', $otp)
+                  ->where('is_used', false)->where('expires_at', '>', now())->first();
+    if (!$record) return false;
+    $record->update(['is_used' => true]);  // Mark as used (one-time use)
+    return true;
+}</pre>
+<div class="le">
+<ul>
+<li><code>static</code> methods are called on the class itself: <code>OtpVerification::generateOTP()</code></li>
+<li><code>verifyOTP()</code> finds matching unused, non-expired OTP; marks it used; returns true/false</li>
+<li><code>where('expires_at', '>', now())</code> — Only finds OTPs expiring in the future</li>
+</ul>
+</div>
+
+<!-- ==================== RABBY-4 ==================== -->
+<div class="page-break"></div>
+<h2 id="r4">[Rabby-4] Session-Based Shopping Cart</h2>
+<div class="fb"><strong>Feature:</strong> Add plants, update quantities, calculate subtotals — all stored in session (no login required).</div>
+
+<h3>CartController.php</h3>
+<span class="fp">app/Http/Controllers/CartController.php</span>
+
+<div class="le"><strong>Session cart structure:</strong> <code>['cart' => [plant_id => quantity]]</code> e.g., <code>[3 => 2, 7 => 1]</code> means 2 of plant#3 and 1 of plant#7.</div>
+
+<h4>index() — Display Cart</h4>
+<pre>$cart = session()->get('cart', []);     // Get cart from session (default: empty array)
+$cartItems = []; $subtotal = 0;
+
+foreach ($cart as $id => $quantity) {
+    $plant = Plant::find($id);           // Fetch plant from database
+    if ($plant) {
+        $itemTotal = $plant->price * $quantity;   // Line total
+        $subtotal += $itemTotal;                   // Running total
+        $cartItems[] = ['plant'=>$plant, 'quantity'=>$quantity, 'item_total'=>$itemTotal];
+    }
+}
+return view('cart.index', compact('cartItems', 'subtotal'));</pre>
+<div class="le">Loops through session cart, fetches each plant's current data from DB, calculates totals, builds display array.</div>
+
+<h4>add() — Add to Cart</h4>
+<pre>$plant = Plant::findOrFail($id);           // Find plant or throw 404
+if ($plant->stock_count < 1) { /* out of stock error */ }
+
+$cart = session()->get('cart', []);
+$quantity = $request->get('quantity', 1);   // Default quantity: 1
+
+if (isset($cart[$id])) {                    // Already in cart?
+    $newQuantity = $cart[$id] + $quantity;   // Add to existing quantity
+    if ($newQuantity > $plant->stock_count) { /* stock limit error */ }
+    $cart[$id] = $newQuantity;
+} else {
+    $cart[$id] = $quantity;                  // New cart entry
+}
+
+session()->put('cart', $cart);              // Save updated cart
+$cartCount = array_sum($cart);              // Total items across all products
+return response()->json(['success'=>true, 'cart_count'=>$cartCount]);</pre>
+<div class="le">
+<ul>
+<li><code>findOrFail()</code> — Returns plant or throws 404 (never null)</li>
+<li>Stock validation prevents adding more than available</li>
+<li><code>session()->put()</code> — Overwrites the cart in session</li>
+<li><code>array_sum()</code> — Sums all array values: [3=>2, 7=>1] = 3</li>
+<li>Returns JSON (called via AJAX, not form submit)</li>
+</ul>
+</div>
+
+<h4>update() — Change Quantity</h4>
+<pre>$request->validate(['quantity' => 'required|integer|min:1']);
+$plant = Plant::findOrFail($id);
+if ($quantity > $plant->stock_count) { /* error */ }
+
+$cart = session()->get('cart', []);
+$cart[$id] = $quantity;                     // Replace (not add) quantity
+session()->put('cart', $cart);
+
+$itemTotal = $plant->price * $quantity;
+$subtotal = $this->calculateSubtotal($cart);
+return response()->json(['success'=>true, 'item_total'=>$itemTotal, 'subtotal'=>$subtotal]);</pre>
+
+<h4>remove(), clear(), getCartCount()</h4>
+<pre>// remove() — Remove single item
+unset($cart[$id]);                          // Remove entry from array
+session()->put('cart', $cart);
+
+// clear() — Empty entire cart
+session()->forget('cart');                  // Delete cart from session
+
+// getCartCount() — API for header badge
+$count = array_sum(session()->get('cart', []));
+return response()->json(['count' => $count]);</pre>
+
+<h4>calculateSubtotal() — Private Helper</h4>
+<pre>private function calculateSubtotal($cart) {
+    $subtotal = 0;
+    foreach ($cart as $id => $quantity) {
+        $plant = Plant::find($id);
+        if ($plant) $subtotal += $plant->price * $quantity;
+    }
+    return $subtotal;
+}</pre>
+<div class="le"><code>private</code> — Only callable within this class. Fetches current prices from DB (ensures accuracy even if prices changed).</div>
+
+<!-- ==================== RABBY-5 ==================== -->
+<div class="page-break"></div>
+<h2 id="r5">[Rabby-5] Personalized Dashboard</h2>
+<div class="fb"><strong>Feature:</strong> Central hub showing account stats, recent purchases, and wishlist items.</div>
+
+<h3>DashboardController.php</h3>
+<span class="fp">app/Http/Controllers/DashboardController.php</span>
+
+<pre>public function index()
+{
+    $user = auth()->user();
+
+    // Fetch ALL orders for this user (one DB query)
+    $orders = Order::where('user_id', $user->id)->latest()->get();
+    $recentOrders = $orders->take(5);           // 5 most recent
+
+    // Statistics (all calculated in-memory from the collection, no extra DB queries)
+    $totalOrders     = $orders->count();
+    $totalSpent      = $orders->whereNotIn('status', ['cancelled'])->sum('total_amount');
+    $pendingOrders   = $orders->whereIn('status', ['pending', 'processing'])->count();
+    $deliveredOrders = $orders->where('status', 'delivered')->count();</pre>
+<div class="le">
+<ul>
+<li><code>latest()</code> — Orders by created_at DESC (newest first)</li>
+<li><code>->get()</code> — Executes query, returns Collection</li>
+<li><code>$orders->take(5)</code> — Takes first 5 from collection (in-memory, no new query)</li>
+<li><code>whereNotIn('status', ['cancelled'])</code> — Collection filter: excludes cancelled orders</li>
+<li><code>sum('total_amount')</code> — Sums the total_amount field across filtered orders</li>
+<li><code>whereIn('status', ['pending','processing'])</code> — Filters to active orders</li>
+</ul>
+</div>
+
+<pre>    // Wishlist: 6 most recent items with plant data
+    $wishlistItems = Wishlist::where('user_id', $user->id)
+                        ->with('plant')          // Eager load plant relationship
+                        ->latest()->take(6)->get();
+    $wishlistCount = Wishlist::where('user_id', $user->id)->count();
+
+    // Cart count from session
+    $cartCount = session('cart') ? array_sum(session('cart')) : 0;
+
+    return view('account.dashboard', compact(
+        'user','recentOrders','totalOrders','totalSpent',
+        'pendingOrders','deliveredOrders','wishlistItems','wishlistCount','cartCount'
+    ));
+}</pre>
+<div class="le">
+<ul>
+<li><code>with('plant')</code> — Eager loading prevents N+1 query problem (1 query instead of 6)</li>
+<li><code>session('cart') ? ... : 0</code> — Ternary: if cart exists sum it, else 0</li>
+<li><code>compact()</code> — Passes 9 variables to the dashboard Blade view</li>
+</ul>
+</div>
+
+<!-- ==================== RABBY-6 ==================== -->
+<div class="page-break"></div>
+<h2 id="r6">[Rabby-6] Multi-Step Checkout Flow</h2>
+<div class="fb"><strong>Feature:</strong> 3-step checkout: Address → Payment → Review → Place Order, with stock deduction and SMS notification.</div>
+
+<h3>CheckoutController.php</h3>
+<span class="fp">app/Http/Controllers/CheckoutController.php</span>
+
+<h4>Constructor — Dependency Injection</h4>
+<pre>protected $notificationService;
+
+public function __construct(NotificationService $notificationService) {
+    $this->notificationService = $notificationService;
+}</pre>
+<div class="le">Laravel's service container auto-creates and injects NotificationService. This is <strong>dependency injection</strong> — the class declares what it needs, and the framework provides it.</div>
+
+<h4>Step 1: Address Confirmation</h4>
+<pre>public function step1() {
+    $cart = session('cart', []);
+    if (empty($cart)) return redirect()->route('cart')->with('error', 'Your cart is empty.');
+
+    $user = auth()->user();
+    $cartItems = $this->buildCartItems($cart);
+    $subtotal = collect($cartItems)->sum('item_total');
+    return view('checkout.step1', compact('user', 'cartItems', 'subtotal'));
+}
+
+public function postStep1(Request $request) {
+    $validated = $request->validate([
+        'shipping_name' => 'required|string|max:100',
+        'shipping_phone' => 'required|string|max:20',
+        'shipping_address' => 'required|string|max:255',
+        'shipping_city' => 'required|string|max:100',
+        'shipping_postal_code' => 'nullable|string|max:20',
+    ]);
+    session(['checkout_address' => $validated]);   // Store in session for next steps
+    return redirect()->route('checkout.step2');
+}</pre>
+<div class="le"><code>collect($cartItems)->sum('item_total')</code> — Wraps array in Collection, sums item_total values. Session stores address data across HTTP requests.</div>
+
+<h4>Step 2: Payment Method</h4>
+<pre>public function step2() {
+    if (!session('checkout_address')) return redirect()->route('checkout.step1');  // Guard
+    $shippingFee = 60;
+    $total = $subtotal + $shippingFee;
+    return view('checkout.step2', compact('cartItems', 'subtotal', 'shippingFee', 'total'));
+}
+
+public function postStep2(Request $request) {
+    $validated = $request->validate([
+        'payment_method' => 'required|in:cash_on_delivery,bkash,nagad,rocket',  // Whitelist
+    ]);
+    session(['checkout_payment' => $validated]);
+    return redirect()->route('checkout.step3');
+}</pre>
+<div class="le"><code>in:cash_on_delivery,bkash,nagad,rocket</code> — Only these 4 values are accepted. Guard clause prevents skipping Step 1.</div>
+
+<h4>Step 3: Review & placeOrder()</h4>
+<pre>public function placeOrder(Request $request) {
+    if (!session('checkout_address') || !session('checkout_payment'))
+        return redirect()->route('checkout.step1');   // Must complete both steps
+
+    $cart = session('cart', []);
+    if (empty($cart)) return redirect()->route('cart')->with('error', 'Your cart is empty.');
+
+    // Build order data
+    $cartItems = $this->buildCartItems($cart);
+    $subtotal = collect($cartItems)->sum('item_total');
+    $shippingFee = 60;
+    $total = $subtotal + $shippingFee;
+    $address = session('checkout_address');
+    $payment = session('checkout_payment');
+
+    // CREATE ORDER
+    $order = Order::create([
+        'order_number'     => Order::generateOrderNumber(),  // "OP-660A3F2B..."
+        'user_id'          => auth()->id(),
+        'status'           => 'pending',
+        'subtotal'         => $subtotal,
+        'shipping_fee'     => $shippingFee,
+        'total_amount'     => $total,
+        'shipping_name'    => $address['shipping_name'],
+        'shipping_phone'   => $address['shipping_phone'],
+        'shipping_address' => $address['shipping_address'],
+        'shipping_city'    => $address['shipping_city'],
+        'payment_method'   => $payment['payment_method'],
+        'payment_status'   => 'unpaid',
+    ]);</pre>
+<div class="le"><code>Order::generateOrderNumber()</code> — Static method creating unique ID like "OP-660A3F2B1C4D5". All orders start as 'pending' and 'unpaid'.</div>
+
+<pre>    // CREATE ORDER ITEMS & DEDUCT STOCK
+    foreach ($cartItems as $item) {
+        OrderItem::create([
+            'order_id'   => $order->id,
+            'plant_id'   => $item['plant']->id,
+            'plant_name' => $item['plant']->name,      // Snapshot of name at purchase time
+            'quantity'   => $item['quantity'],
+            'unit_price' => $item['plant']->price,      // Snapshot of price at purchase time
+            'item_total' => $item['item_total'],
+        ]);
+        $item['plant']->decrement('stock_count', $item['quantity']);  // Atomic stock reduction
+    }</pre>
+<div class="le">
+<ul>
+<li>Creates a line item for each product with price/name snapshots (historical accuracy)</li>
+<li><code>decrement()</code> — Atomic DB operation: <code>UPDATE plants SET stock_count = stock_count - X</code>. Thread-safe even with concurrent orders.</li>
+</ul>
+</div>
+
+<pre>    // Send SMS notification
+    $this->notificationService->sendOrderConfirmation(auth()->user(), $order);
+
+    // Clean up session
+    session()->forget(['cart', 'checkout_address', 'checkout_payment']);
+
+    return redirect()->route('checkout.success', $order->id);
+}</pre>
+<div class="le"><code>session()->forget([...])</code> — Removes cart and checkout data. User is redirected to success page with order ID.</div>
+
+<h4>buildCartItems() — Private Helper</h4>
+<pre>private function buildCartItems(array $cart): array {
+    $items = [];
+    foreach ($cart as $id => $quantityData) {
+        $quantity = is_array($quantityData) ? ($quantityData['quantity'] ?? $quantityData) : $quantityData;
+        $plant = Plant::find($id);
+        if ($plant) {
+            $items[] = ['plant'=>$plant, 'quantity'=>(int)$quantity, 'item_total'=>$plant->price*(int)$quantity];
+        }
+    }
+    return $items;
+}</pre>
+<div class="le">Converts session cart to detailed array. Handles both simple (int) and complex (array) quantity formats. Fetches fresh plant data from DB.</div>
+
+<h3>NotificationService.php</h3>
+<span class="fp">app/Services/NotificationService.php</span>
+<pre>public function sendOrderConfirmation(User $user, Order $order): void {
+    $message = "Oronno Plants: Your order #{$order->order_number} has been placed! Total: ৳{$order->total_amount}.";
+    $this->sendSms($user->phone, $message);
+}
+
+private function sendSms(string $phone, string $message): void {
+    $token = config('services.bdbulksms.token', env('SMS_API_TOKEN'));
+    $apiUrl = config('services.bdbulksms.url', env('SMS_API_URL'));
+    if (!$token || !$apiUrl) return;   // Skip if not configured
+    
+    // Format phone, build URL, send via HTTP GET
+    $url = $apiUrl.'?token='.$token.'&to='.$formatted.'&message='.rawurlencode($message);
+    Http::timeout(8)->get($url);
+}</pre>
+<div class="le">Sends order confirmation SMS. Also has methods for shipping updates, delivery confirmation, and cancellation notifications.</div>
+
+<!-- ==================== MODELS ==================== -->
+<div class="page-break"></div>
+<h2 id="models">Supporting Models</h2>
+
+<h3>User.php</h3>
+<span class="fp">app/Models/User.php</span>
+<pre>class User extends Authenticatable {
+    use HasFactory, Notifiable;
+
+    protected $fillable = [
+        'fname','lname','phone','email','address','city',
+        'postal_code','password','role','is_verified','profile_picture',
+    ];
+    protected $hidden = ['password','remember_token'];  // Never exposed in JSON
+    protected $casts = [
+        'email_verified_at'=>'datetime', 'password'=>'hashed', 'is_verified'=>'boolean',
+    ];
+    public function orders() { return $this->hasMany(Order::class); }  // One user → many orders
+}</pre>
+<div class="le"><code>extends Authenticatable</code> — Adds authentication methods (login, logout). <code>$hidden</code> — Fields excluded from JSON/array output. <code>'password'=>'hashed'</code> — Auto-hashes when set.</div>
+
+<h3>Order.php</h3>
+<span class="fp">app/Models/Order.php</span>
+<pre>protected $fillable = [
+    'order_number','user_id','status','subtotal','shipping_fee','total_amount',
+    'shipping_name','shipping_phone','shipping_address','shipping_city',
+    'shipping_postal_code','payment_method','payment_status','tracking_number','notes',
+    'shipped_at','delivered_at',
+];
+protected $casts = [
+    'subtotal'=>'decimal:2','shipping_fee'=>'decimal:2','total_amount'=>'decimal:2',
+    'shipped_at'=>'datetime','delivered_at'=>'datetime',
+];
+public function user() { return $this->belongsTo(User::class); }    // Order belongs to user
+public function items() { return $this->hasMany(OrderItem::class); } // Order has many items
+
+public static function generateOrderNumber(): string {
+    return 'OP-' . strtoupper(uniqid());  // e.g., "OP-660A3F2B1C4D5"
+}</pre>
+<div class="le"><code>decimal:2</code> — Auto-formats to 2 decimal places. <code>uniqid()</code> — Generates unique ID based on microseconds.</div>
+
+<h3>OrderItem.php</h3>
+<span class="fp">app/Models/OrderItem.php</span>
+<pre>protected $fillable = ['order_id','plant_id','plant_name','quantity','unit_price','item_total'];
+protected $casts = ['unit_price'=>'decimal:2','item_total'=>'decimal:2'];
+public function order() { return $this->belongsTo(Order::class); }
+public function plant() { return $this->belongsTo(Plant::class); }</pre>
+
+<h3>Plant.php</h3>
+<span class="fp">app/Models/Plant.php</span>
+<pre>protected $fillable = [
+    'name','description','price','stock_count','category','image',
+    'is_seasonal','season','care_instructions','sunlight_requirements',
+    'water_requirements','environment','plant_type','image_gallery'
+];
+public function getFormattedPriceAttribute() { return '৳'.number_format($this->price,2); }
+public function isInStock() { return $this->stock_count > 0; }</pre>
+<div class="le"><code>getFormattedPriceAttribute()</code> — Accessor: access via <code>$plant->formatted_price</code> (auto-called by Laravel).</div>
+
+<h3>Wishlist.php</h3>
+<span class="fp">app/Models/Wishlist.php</span>
+<pre>protected $fillable = ['user_id','plant_id'];
+public function user() { return $this->belongsTo(User::class); }
+public function plant() { return $this->belongsTo(Plant::class); }
+public static function isInWishlist($userId, $plantId) {
+    return self::where('user_id',$userId)->where('plant_id',$plantId)->exists();
+}</pre>
+<div class="le"><code>exists()</code> — Returns true/false without fetching the record (faster than <code>first()</code> for existence checks).</div>
+
+<hr>
+<p style="text-align:center;color:#6b7280;font-size:12px;margin-top:30px">
+    End of Documentation — Oronno Plants Backend Code | Prepared by Rabby | Team Thunder
+</p>
+</body>
+</html>
